@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wheatstone Bridge Simulation</title>
+    <style>
+        * { box-sizing: border-box; }
+        body, html { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background-color: #020408; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; user-select: none; color: #e2e8f0; }
+        
+        #app-container { display: flex; width: 100vw; height: 100vh; overflow: hidden; }
+
+        #sidebar {
+            width: 25%;
+            min-width: 320px;
+            max-width: 400px;
+            background: rgba(2, 4, 8, 0.95);
+            border-right: 1px solid rgba(255,255,255,0.05);
+            display: flex;
+            flex-direction: column;
+            padding: 24px;
+            overflow-y: auto;
+            z-index: 20;
+            box-shadow: 5px 0 20px rgba(0,0,0,0.5);
+        }
+
+        #sim-area {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            background-color: #020408;
+        }
+
+        canvas { display: block; width: 100%; height: 100%; position: relative; z-index: 10; }
+
+        .grid-bg { position: absolute; inset: 0; pointer-events: none; opacity: 0.4; z-index: 1; }
+        .grid-bg-1 { position: absolute; inset: 0; background-image: radial-gradient(#1e293b 1px, transparent 1px); background-size: 40px 40px; }
+        .grid-bg-2 { position: absolute; inset: 0; background-image: linear-gradient(rgba(30, 41, 59, 0.2) 1px, transparent 1px), linear-gradient(90deg, rgba(30, 41, 59, 0.2) 1px, transparent 1px); background-size: 200px 200px; }
+
+        .header { font-size: 18px; font-weight: 500; color: #ffffff; margin-bottom: 24px; line-height: 1.2; pointer-events: none; }
+        .header::before { content: "MASTER CLASS"; display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.2em; color: #00f2ff; margin-bottom: 4px; }
+        
+        .ctrl { margin-bottom: 24px; }
+        .ctrl label { display: flex; justify-content: space-between; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; margin-bottom: 8px; pointer-events: none; }
+        .ctrl label span:last-child { color: #00f2ff; font-family: ui-monospace, SFMono-Regular, monospace; }
+        .ctrl input[type=range] { width: 100%; appearance: none; background: #1e293b; height: 4px; border-radius: 2px; outline: none; cursor: pointer; pointer-events: auto; }
+        .ctrl input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; background: #ffffff; border: 2px solid #00f2ff; border-radius: 50%; box-shadow: 0 0 10px rgba(0,242,255,0.5); transition: transform 0.1s; }
+        .ctrl input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+        
+        .telemetry { display: flex; flex-direction: column; gap: 12px; }
+        .telemetry-card { background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 16px; }
+        .telemetry-lbl { font-size: 9px; text-transform: uppercase; letter-spacing: 0.1em; color: #64748b; margin-bottom: 4px; }
+        .telemetry-val { font-size: 24px; font-weight: 300; font-family: ui-monospace, SFMono-Regular, monospace; color: #ffffff; }
+        .telemetry-unit { font-size: 12px; color: #94a3b8; }
+        
+        .val-amber { color: #fbbf24; }
+        .val-emerald { color: #34d399; }
+        .val-cyan { color: #00f2ff; }
+
+        .status { position: absolute; top: 24px; right: 24px; display: flex; align-items: center; gap: 8px; z-index: 100; pointer-events: none; }
+        .status-text { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: #ffffff; text-transform: uppercase; }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #00f2ff; box-shadow: 0 0 10px #00f2ff; animation: pulse 2s infinite; transition: all 0.3s ease; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+        
+        .galv-box { background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 20px; text-align: center; margin-bottom: 24px; }
+        .galv-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.2em; color: #94a3b8; margin-bottom: 12px; }
+        .galv-meter { width: 100%; height: 6px; background: #1e293b; border-radius: 3px; position: relative; overflow: visible; margin-bottom: 16px; }
+        .galv-center { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; background: #94a3b8; z-index: 2; }
+        .galv-needle { position: absolute; top: -6px; bottom: -6px; width: 4px; background: #f43f5e; left: 50%; transform: translateX(-50%); transition: left 0.1s ease-out; box-shadow: 0 0 10px #f43f5e; border-radius: 2px; z-index: 3; }
+        .galv-readout { font-family: ui-monospace, monospace; font-size: 18px; color: #f43f5e; transition: color 0.3s ease; }
+        .galv-readout.balanced { color: #34d399; }
+        .galv-needle.balanced { background: #34d399; box-shadow: 0 0 10px #34d399; }
+    </style>
+</head>
+<body>
+    <div id="app-container">
+        <div id="sidebar">
+            <div class="header">Wheatstone Bridge</div>
+            
+            <div class="ctrl">
+                <label><span>Resistance P (Ω)</span><span id="lbl-p">100 Ω</span></label>
+                <input type="range" id="in-p" min="10" max="1000" step="5" value="100">
+            </div>
+            
+            <div class="ctrl">
+                <label><span>Resistance Q (Ω)</span><span id="lbl-q">100 Ω</span></label>
+                <input type="range" id="in-q" min="10" max="1000" step="5" value="100">
+            </div>
+
+            <div class="ctrl">
+                <label><span>Resistance R (Ω)</span><span id="lbl-r">100 Ω</span></label>
+                <input type="range" id="in-r" min="10" max="1000" step="5" value="100">
+            </div>
+
+            <div class="ctrl">
+                <label><span>Resistance S (Ω)</span><span id="lbl-s">100 Ω</span></label>
+                <input type="range" id="in-s" min="10" max="1000" step="5" value="100">
+            </div>
+
+            <div class="ctrl">
+                <label><span>Source Battery (V)</span><span id="lbl-v">10.0 V</span></label>
+                <input type="range" id="in-v" min="1.0" max="24.0" step="0.1" value="10.0">
+            </div>
+
+            <div class="galv-box">
+                <div class="galv-title">Galvanometer (G) Deflection</div>
+                <div class="galv-meter">
+                    <div class="galv-center"></div>
+                    <div class="galv-needle" id="galv-needle"></div>
+                </div>
+                <div class="galv-readout" id="galv-readout">0.00 mA</div>
+            </div>
+
+            <div class="telemetry">
+                <div class="telemetry-card">
+                    <div class="telemetry-lbl">Ratio P / Q</div>
+                    <div class="telemetry-val val-cyan" id="tel-ratio1">1.000</div>
+                </div>
+                <div class="telemetry-card">
+                    <div class="telemetry-lbl">Ratio R / S</div>
+                    <div class="telemetry-val val-amber" id="tel-ratio2">1.000</div>
+                </div>
+                <div class="telemetry-card">
+                    <div class="telemetry-lbl">Source Current</div>
+                    <div class="telemetry-val val-emerald" id="tel-itotal">0.00 <span class="telemetry-unit">mA</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="sim-area">
+            <div class="grid-bg">
+                <div class="grid-bg-1"></div>
+                <div class="grid-bg-2"></div>
+            </div>
+            
+            <div class="status">
+                <div class="status-text" id="status-text">BRIDGE BALANCED</div>
+                <div class="status-dot" id="status-dot"></div>
+            </div>
+            
+            <canvas id="sim"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const STATE = {
+            P: 100,
+            Q: 100,
+            R: 100,
+            S: 100,
+            V: 10.0,
+            Rg: 50,
+            Vb: 0,
+            Vd: 0,
+            I_P: 0,
+            I_Q: 0,
+            I_R: 0,
+            I_S: 0,
+            I_g: 0,
+            I_total: 0
+        };
+
+        const ui = {
+            p: document.getElementById('in-p'),
+            q: document.getElementById('in-q'),
+            r: document.getElementById('in-r'),
+            s: document.getElementById('in-s'),
+            v: document.getElementById('in-v'),
+            lblP: document.getElementById('lbl-p'),
+            lblQ: document.getElementById('lbl-q'),
+            lblR: document.getElementById('lbl-r'),
+            lblS: document.getElementById('lbl-s'),
+            lblV: document.getElementById('lbl-v'),
+            telRatio1: document.getElementById('tel-ratio1'),
+            telRatio2: document.getElementById('tel-ratio2'),
+            telItotal: document.getElementById('tel-itotal'),
+            galvNeedle: document.getElementById('galv-needle'),
+            galvReadout: document.getElementById('galv-readout'),
+            statusText: document.getElementById('status-text'),
+            statusDot: document.getElementById('status-dot')
+        };
+
+        const attachListener = (element, key) => {
+            element.addEventListener('input', e => { 
+                STATE[key] = parseFloat(e.target.value); 
+                updatePhysics(); 
+            });
+        };
+
+        attachListener(ui.p, 'P');
+        attachListener(ui.q, 'Q');
+        attachListener(ui.r, 'R');
+        attachListener(ui.s, 'S');
+        attachListener(ui.v, 'V');
+
+        function updatePhysics() {
+            const { P, Q, R, S, V, Rg } = STATE;
+            
+            const G_P = 1 / P;
+            const G_Q = 1 / Q;
+            const G_R = 1 / R;
+            const G_S = 1 / S;
+            const G_g = 1 / Rg;
+            
+            const A = G_P + G_Q + G_g;
+            const B = -G_g;
+            const C = -G_g;
+            const D = G_R + G_S + G_g;
+            const E1 = V * G_P;
+            const E2 = V * G_R;
+            
+            const det = A * D - B * C;
+            STATE.Vb = (E1 * D - B * E2) / det;
+            STATE.Vd = (A * E2 - E1 * C) / det;
+            
+            STATE.I_P = (V - STATE.Vb) / P;
+            STATE.I_Q = STATE.Vb / Q;
+            STATE.I_R = (V - STATE.Vd) / R;
+            STATE.I_S = STATE.Vd / S;
+            STATE.I_g = (STATE.Vb - STATE.Vd) / Rg;
+            
+            STATE.I_total = STATE.I_P + STATE.I_R;
+            
+            updateUI();
+        }
+
+        function updateUI() {
+            ui.lblP.innerText = STATE.P + ' Ω';
+            ui.lblQ.innerText = STATE.Q + ' Ω';
+            ui.lblR.innerText = STATE.R + ' Ω';
+            ui.lblS.innerText = STATE.S + ' Ω';
+            ui.lblV.innerText = STATE.V.toFixed(1) + ' V';
+            
+            const ratio1 = STATE.P / STATE.Q;
+            const ratio2 = STATE.R / STATE.S;
+            ui.telRatio1.innerText = ratio1.toFixed(3);
+            ui.telRatio2.innerText = ratio2.toFixed(3);
+            
+            const I_tot_mA = STATE.I_total * 1000;
+            ui.telItotal.innerHTML = I_tot_mA.toFixed(1) + ' <span class="telemetry-unit">mA</span>';
+            
+            const I_g_mA = STATE.I_g * 1000;
+            const isBalanced = Math.abs(I_g_mA) < 0.001; 
+            
+            let readoutText = '';
+            if (isBalanced) {
+                readoutText = '0.00 mA';
+            } else if (Math.abs(I_g_mA) < 1) {
+                readoutText = (I_g_mA * 1000).toFixed(1) + ' µA';
+            } else {
+                readoutText = I_g_mA.toFixed(2) + ' mA';
+            }
+            
+            const maxI = 150; 
+            let normI = I_g_mA / maxI;
+            normI = Math.max(-1, Math.min(1, normI));
+            const leftPercent = 50 + (normI * 50);
+            
+            ui.galvNeedle.style.left = leftPercent + '%';
+            ui.galvReadout.innerText = readoutText;
+            
+            if (isBalanced) {
+                ui.galvNeedle.classList.add('balanced');
+                ui.galvReadout.classList.add('balanced');
+                ui.statusText.innerText = 'BRIDGE BALANCED';
+                ui.statusDot.style.background = '#34d399';
+                ui.statusDot.style.boxShadow = '0 0 10px #34d399';
+            } else {
+                ui.galvNeedle.classList.remove('balanced');
+                ui.galvReadout.classList.remove('balanced');
+                ui.statusText.innerText = 'BRIDGE UNBALANCED';
+                ui.statusDot.style.background = '#f43f5e';
+                ui.statusDot.style.boxShadow = '0 0 10px #f43f5e';
+            }
+        }
+
+        const simArea = document.getElementById('sim-area');
+        const canvas = document.getElementById('sim');
+        const ctx = canvas.getContext('2d', {alpha: false});
+        let W, H, cx, cy;
+        let nodes = {};
+        
+        const segments = [
+            { id: 'total_out', start: 'bat_mid_pos', end: 'bat_pos', I: () => STATE.I_total },
+            { id: 'wire_a_up', start: 'bat_pos', end: 'a', I: () => STATE.I_total },
+            { id: 'P', start: 'a', end: 'b', I: () => STATE.I_P },
+            { id: 'Q', start: 'b', end: 'c', I: () => STATE.I_Q },
+            { id: 'R', start: 'a', end: 'd', I: () => STATE.I_R },
+            { id: 'S', start: 'd', end: 'c', I: () => STATE.I_S },
+            { id: 'G', start: 'b', end: 'd', I: () => STATE.I_g },
+            { id: 'wire_c_down', start: 'c', end: 'bat_neg', I: () => STATE.I_total },
+            { id: 'total_in', start: 'bat_neg', end: 'bat_mid_neg', I: () => STATE.I_total },
+            { id: 'bat_internal', start: 'bat_mid_neg', end: 'bat_mid_pos', I: () => STATE.I_total }
+        ];
+
+        const segParticles = {};
+
+        function prepareParticles() {
+            segments.forEach(seg => {
+                const p1 = nodes[seg.start];
+                const p2 = nodes[seg.end];
+                const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                const numParticles = Math.max(2, Math.floor(len / 30));
+                segParticles[seg.id] = [];
+                for (let i = 0; i < numParticles; i++) {
+                    segParticles[seg.id].push(i / numParticles);
+                }
+            });
+        }
+        
+        function resize() {
+            W = simArea.clientWidth; 
+            H = simArea.clientHeight;
+            canvas.width = W; 
+            canvas.height = H;
+            cx = W / 2; cy = H / 2 - 80;
+            
+            nodes = {
+                a: {x: cx - 250, y: cy},
+                b: {x: cx, y: cy - 200},
+                c: {x: cx + 250, y: cy},
+                d: {x: cx, y: cy + 200},
+                bat_pos: {x: cx - 250, y: cy + 320},
+                bat_neg: {x: cx + 250, y: cy + 320},
+                bat_mid_pos: {x: cx - 25, y: cy + 320},
+                bat_mid_neg: {x: cx + 25, y: cy + 320}
+            };
+            prepareParticles();
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+        updatePhysics();
+
+        function drawWire(startNode, endNode) {
+            const p1 = nodes[startNode];
+            const p2 = nodes[endNode];
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+        }
+
+        function drawResistorLine(startNode, endNode, label, val) {
+            const p1 = nodes[startNode];
+            const p2 = nodes[endNode];
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const len = Math.hypot(dx, dy);
+            const ang = Math.atan2(dy, dx);
+            
+            ctx.save();
+            ctx.translate(p1.x, p1.y);
+            ctx.rotate(ang);
+            
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            const resLen = 60;
+            const l1 = (len - resLen) / 2;
+            
+            ctx.beginPath();
+            ctx.moveTo(0, 0); ctx.lineTo(l1, 0);
+            ctx.stroke();
+            
+            ctx.strokeStyle = '#00f2ff';
+            ctx.lineWidth = 3;
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(l1, 0);
+            let zx = l1;
+            const zStep = resLen / 6;
+            for(let i=0; i<6; i++) {
+                zx += zStep;
+                const zy = (i%2 === 0) ? -10 : 10;
+                ctx.lineTo(zx, (i===5)? 0 : zy);
+            }
+            ctx.stroke();
+            
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(l1 + resLen, 0); ctx.lineTo(len, 0);
+            ctx.stroke();
+            ctx.restore();
+
+            const mx = (p1.x + p2.x)/2;
+            const my = (p1.y + p2.y)/2;
+            let ox = 0, oy = 0;
+            if (label === 'P') { ox = -45; oy = -35; }
+            if (label === 'Q') { ox = 45; oy = -35; }
+            if (label === 'R') { ox = -45; oy = 35; }
+            if (label === 'S') { ox = 45; oy = 35; }
+            
+            ctx.save();
+            ctx.translate(mx + ox, my + oy);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 14px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`${label}=${val}Ω`, 0, 0);
+            ctx.restore();
+        }
+
+        function drawGalvanometerLine(startNode, endNode) {
+            const p1 = nodes[startNode];
+            const p2 = nodes[endNode];
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const len = Math.hypot(dx, dy);
+            const ang = Math.atan2(dy, dx);
+            
+            ctx.save();
+            ctx.translate(p1.x, p1.y);
+            ctx.rotate(ang);
+            
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 0); ctx.lineTo(len/2 - 25, 0);
+            ctx.moveTo(len/2 + 25, 0); ctx.lineTo(len, 0);
+            ctx.stroke();
+            
+            ctx.translate(len/2, 0);
+            ctx.rotate(-ang);
+            
+            ctx.beginPath();
+            ctx.arc(0, 0, 25, 0, Math.PI*2);
+            ctx.fillStyle = '#020408';
+            ctx.fill();
+            
+            const isBalanced = Math.abs(STATE.I_g) < 1e-6;
+            ctx.strokeStyle = isBalanced ? '#34d399' : '#00f2ff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = 'bold 16px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('G', 0, -8);
+            
+            let normI = STATE.I_g / 0.1;
+            normI = Math.max(-1, Math.min(1, normI));
+            const angle = normI * Math.PI / 3;
+            
+            ctx.save();
+            ctx.translate(0, 15);
+            ctx.rotate(angle);
+            ctx.beginPath();
+            ctx.moveTo(0, 0); ctx.lineTo(0, -20);
+            ctx.strokeStyle = isBalanced ? '#34d399' : '#f43f5e';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+            
+            ctx.restore();
+        }
+
+        function drawBattery(midNegNode, midPosNode) {
+            const p1 = nodes[midNegNode];
+            const p2 = nodes[midPosNode];
+            const centerX = (p1.x + p2.x) / 2;
+            const centerY = p1.y;
+            
+            ctx.save();
+            ctx.translate(centerX, centerY);
+            
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-25, 0); ctx.lineTo(-10, 0);
+            ctx.moveTo(10, 0); ctx.lineTo(25, 0);
+            ctx.stroke();
+            
+            ctx.strokeStyle = '#00f2ff';
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(-10, -25); ctx.lineTo(-10, 25); ctx.stroke();
+            ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(10, -15); ctx.lineTo(10, 15); ctx.stroke();
+            
+            ctx.fillStyle = '#00f2ff'; 
+            ctx.font = 'bold 16px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('+', -25, -20);
+            ctx.fillText('-', 25, -20);
+            ctx.restore();
+        }
+
+        function drawNodes() {
+            ctx.fillStyle = '#f8fafc';
+            ['a', 'b', 'c', 'd'].forEach(id => {
+                const n = nodes[id];
+                ctx.beginPath();
+                ctx.arc(n.x, n.y, 5, 0, Math.PI*2);
+                ctx.fill();
+                
+                ctx.font = 'bold 16px monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                let tx = n.x, ty = n.y;
+                if (id === 'a') { tx -= 25; ty -= 15; }
+                if (id === 'b') { ty -= 25; }
+                if (id === 'c') { tx += 25; ty -= 15; }
+                if (id === 'd') { ty += 25; }
+                ctx.fillText(id, tx, ty);
+            });
+        }
+
+        let lastTime = performance.now();
+
+        function render(t) {
+            const dt = (t - lastTime) / 1000;
+            lastTime = t;
+
+            ctx.clearRect(0, 0, W, H);
+
+            drawWire('bat_pos', 'a');
+            drawWire('c', 'bat_neg');
+            drawWire('bat_pos', 'bat_mid_pos');
+            drawWire('bat_neg', 'bat_mid_neg');
+
+            drawResistorLine('a', 'b', 'P', STATE.P);
+            drawResistorLine('b', 'c', 'Q', STATE.Q);
+            drawResistorLine('a', 'd', 'R', STATE.R);
+            drawResistorLine('d', 'c', 'S', STATE.S);
+
+            drawGalvanometerLine('b', 'd');
+            drawBattery('bat_mid_neg', 'bat_mid_pos');
+            
+            drawNodes();
+
+            const speedFactor = 250; 
+            
+            ctx.shadowBlur = 8;
+            segments.forEach(seg => {
+                const I = seg.I();
+                if (Math.abs(I) < 1e-6 && seg.id !== 'bat_internal') return; 
+                
+                const p1 = nodes[seg.start];
+                const p2 = nodes[seg.end];
+                const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                
+                if (seg.id === 'G') {
+                    ctx.fillStyle = I > 0 ? '#fbbf24' : '#f43f5e';
+                } else {
+                    ctx.fillStyle = '#00f2ff';
+                }
+                ctx.shadowColor = ctx.fillStyle;
+                
+                const dp = (I * speedFactor * dt) / len;
+                const parts = segParticles[seg.id];
+                
+                for(let i=0; i<parts.length; i++) {
+                    parts[i] = (parts[i] + dp) % 1;
+                    if (parts[i] < 0) parts[i] += 1;
+                    
+                    const px = p1.x + (p2.x - p1.x) * parts[i];
+                    const py = p1.y + (p2.y - p1.y) * parts[i];
+                    
+                    ctx.beginPath();
+                    ctx.arc(px, py, 2.5, 0, Math.PI*2);
+                    ctx.fill();
+                }
+            });
+            ctx.shadowBlur = 0;
+
+            requestAnimationFrame(render);
+        }
+        
+        requestAnimationFrame(render);
+    </script>
+</body>
+</html>
